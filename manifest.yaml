@@ -1,20 +1,32 @@
 type: install
 id: site-archiving-toolkit
-version: '1.0'
+version: '2.0'
 appVersion: latest
 name: Site Archiving Toolkit
 logo: https://raw.githubusercontent.com/TaylorJadin/site-archiving-toolkit-jps/main/file-download-solid.png
 homepage: https://github.com/taylorjadin/site-archiving-toolkit
-categories: 
+categories:
 - apps/education
-description: 
-  text: "Archive and flatten sites using HTTTrack and Browsertrix Crawler."
-  short: "Archive and flatten sites using HTTTrack and Browsertrix Crawler."
+description:
+  text: "Make web archives of websites with Browsertrix Crawler, then view them in a browser or download them as zip files."
+  short: "Make web archives of websites with Browsertrix Crawler."
 
+# Until the go-tui branches are merged, the installer and the toolkit are built
+# from them. Afterwards, change ref to master and installer to the main branch
+# (here and in the update add-on below).
 globals:
-  shortname: site-archiving-toolkit
   path: /root/site-archiving-toolkit
-  repo: https://github.com/taylorjadin/site-archiving-toolkit
+  ref: go-tui
+  installer: https://raw.githubusercontent.com/TaylorJadin/site-archiving-toolkit-jps/go-tui/install.sh
+  password: ${fn.password(16)}
+
+settings:
+  fields:
+    - type: checkbox
+      name: protect
+      caption: Password-protect archives
+      value: true
+      tooltip: "Browsers ask for a username and password before showing any archive. You can change or remove the password later in the toolkit's settings."
 
 nodes:
   nodeType: dockerengine
@@ -31,34 +43,28 @@ onInstall:
   - setup
 
 actions:
-  setup:      
+  setup:
+    - if ('${settings.protect}' == 'true'):
+        setGlobals:
+          access: "Your archives are password-protected. Sign in with the username `archive` and the password `${globals.password}`."
+          passwordArg: --password ${globals.password}
+    - if ('${settings.protect}' != 'true'):
+        setGlobals:
+          access: "Anyone with the link can see your archives. To add a password, open the toolkit and press s for its settings."
+          passwordArg: ""
     - cmd[cp]: |-
-        # Run updates
         yum update -y
-        # Install htop
-        yum install htop -y
-        # Get stuff ready
-        mkdir -p ${globals.path}
-        cd ${globals.path}
-        git clone ${globals.repo} --depth 1 .
-        rm *.ps1
-        rm make-releases.sh
-        chmod +x *.sh
-        # Add handy aliases to .bashrc
-        curl https://raw.githubusercontent.com/TaylorJadin/site-archiving-toolkit-jps/main/bash_aliases >> /root/.bashrc
-        # Pre-build the container for super fast first run
-        docker build -f resources/Dockerfile.webrecorder . -t site-archiving-toolkit-webrecorder
-        docker build -f resources/Dockerfile.httrack . -t site-archiving-toolkit-httrack 
-        # Start the web server
-        bash start-server.sh
+        yum install -y htop git
+        curl -fsSL ${globals.installer} | bash -s -- --ref ${globals.ref} --url https://${env.domain} ${globals.passwordArg}
     - env.file.AddFavorite:
         nodeGroup: cp
         path: ${globals.path}/crawls
         keyword: crawls
+
 addons:
   - id: update-toolkit
     name: Update Site Archiving Toolkit
-    description: Pull the latest version of the Site Archiving Toolkit from Github. This will not delete completed crawls.
+    description: Build the latest version of the Site Archiving Toolkit from GitHub and update Browsertrix Crawler. Crawls and settings are kept, and a crawl in progress keeps going.
     permanent: true
     buttons:
       - confirmText: Are you sure you want to proceed?
@@ -66,24 +72,16 @@ addons:
         action: pullUpdates
         caption: Update
         successText: Your Site Archiving Toolkit has been updated!
-        title: Update Ghost
+        title: Update Site Archiving Toolkit
     actions:
       pullUpdates:
-        -  cmd[cp]: |-
-            yum update -y
-            cd /root/site-archiving-toolkit
-            bash quit-crawlers.sh
-            bash stop-server.sh
-            docker system prune
-            git reset --hard HEAD
-            git pull
-            rm -f *.ps1
-            rm -f make-releases.sh
-            chmod +x *.sh
-            docker build -f resources/Dockerfile.webrecorder . -t site-archiving-toolkit-webrecorder
-            docker build -f resources/Dockerfile.httrack . -t site-archiving-toolkit-httrack 
-            bash start-server.sh
+        - cmd[cp]: |-
+            curl -fsSL https://raw.githubusercontent.com/TaylorJadin/site-archiving-toolkit-jps/go-tui/install.sh | bash -s -- --ref go-tui --url https://${env.domain}
 
-success: | 
-  - **${env.displayName}**: [https://${env.domain}/](https://${env.domain}/)
+success: |
+  Your Site Archiving Toolkit is ready.
+
+  - **Your archives**: [https://${env.domain}/](https://${env.domain}/)
+  - ${globals.access}
+  - **Start archiving**: open the Web SSH terminal and run `site-archiving-toolkit` (or `sat`) to queue sites and watch them crawl. Crawls keep going in the background after you close it.
   - For more information, check out the GitHub repo for the project: [https://github.com/TaylorJadin/site-archiving-toolkit](https://github.com/TaylorJadin/site-archiving-toolkit)
